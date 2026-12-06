@@ -1,0 +1,69 @@
+name: Bot de trading simulado (Alpaca paper)
+
+# Dos tandas por día de bolsa, porque un job de GitHub dura como mucho 6 horas.
+# Las horas del cron son UTC; el bot se guía por el reloj de Alpaca (hora de
+# Nueva York), así que los cambios de hora no le afectan.
+#   tanda 1: 12:50 UTC (7:50/8:50 NY) hasta las 13:00 NY  -> premercado y mañana
+#   tanda 2: 17:00 UTC (12:00/13:00 NY) hasta las 16:15 NY -> tarde, cierre y resumen
+on:
+  schedule:
+    - cron: "50 12 * * 1-5"
+    - cron: "0 17 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      until_ny:
+        description: "Parar a esta hora de Nueva York (HH:MM)"
+        default: "16:15"
+      dry_run:
+        description: "Simulacro: no enviar órdenes"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # para guardar el diario y el estado en el repositorio
+
+concurrency:
+  group: trading-bot
+  cancel-in-progress: false   # nunca dos bots a la vez; la tanda 2 espera a la 1
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Elegir hasta qué hora
+        id: until
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "value=${{ inputs.until_ny }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "50 12 * * 1-5" ]; then
+            echo "value=13:00" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=16:15" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ejecutar el bot
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          TRADER_SKILLS: ${{ github.workspace }}/skills
+          TRADER_ROOT: ${{ github.workspace }}
+        run: |
+          python trader/bot/bot.py --loop --until-ny "${{ steps.until.outputs.value }}" \
+            ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Guardar diario y estado
+        if: always()
+        run: |
+          git config user.name "trading-bot"
+          git config user.email "trading-bot@users.noreply.github.com"
+          git add trader/
+          git diff --cached --quiet || git commit -m "bot: $(date -u +%F' '%H:%M) UTC"
+          git pull --rebase --autostash || true
+          git push || echo "No se pudo guardar (se reintentará en la siguiente tanda)"
