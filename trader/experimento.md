@@ -13,3 +13,4 @@ si, tras bastantes operaciones, supera a la referencia.
 
 ## Diario
 <!-- Las tareas programadas añaden aquí una línea por evento: fecha, hora NY, qué pasó. -->
+- 2026-12-07 21:38 NY — Fin del día: 0 compras, resultado del día +0.00 $, acumulado +0.00 $ (+0.00 % sobre 1.000 $)
